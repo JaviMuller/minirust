@@ -106,7 +106,7 @@ impl<'tcx> Ctxt<'tcx> {
             rs::TyKind::Char => Vec::new(),
             rs::TyKind::RawPtr(..) => Vec::new(),
             rs::TyKind::Ref(..) => Vec::new(),
-            rs::TyKind::Adt(adt_def, _) if adt_def.is_box() => Vec::new(),
+            rs::TyKind::Adt(..) if ty.is_box_global(self.tcx) => Vec::new(),
             rs::TyKind::FnPtr(..) => Vec::new(),
             rs::TyKind::FnDef(..) => Vec::new(),
             rs::TyKind::Never => Vec::new(),
@@ -205,7 +205,9 @@ impl<'tcx> Ctxt<'tcx> {
                 let layout = self.rs_layout_of(ty);
                 self.tuple_from_layout(layout, span)
             }
-            rs::TyKind::Adt(adt_def, _) if adt_def.is_box() => {
+            // Like rustc and Miri, we only give `Box` with the global allocator the semantics of a
+            // `Box` pointer. Any other `Box` is a regular struct.
+            rs::TyKind::Adt(..) if ty.is_box_global(self.tcx) => {
                 let ty = ty.expect_boxed_ty();
                 let pointee = self.pointee_info_of(ty, span);
                 Type::Ptr(PtrType::Box { pointee })
