@@ -408,8 +408,21 @@ impl<'cx, 'tcx> FnCtxt<'cx, 'tcx> {
                 let this_ty = proj.ty(place_ty).unwrap();
                 let this_expr = match proj {
                     smir::ProjectionElem::Field(f, _ty) => {
-                        let indirected = GcCow::new(expr);
-                        PlaceExpr::Field { root: indirected, field: (*f).into() }
+                        let rs_place_ty = smir::internal(self.tcx, place_ty);
+                        if rs_place_ty.is_box_global(self.tcx) {
+                            // `Box<T, Global>` is a `Box` pointer in MiniRust, but MIR also
+                            // accesses the fields of the `Box` struct (e.g., a box deref becomes
+                            // a transmute of `box.0.0`). We read the box's bytes at the offset
+                            // and type of the field.
+                            let offset = self.rs_layout_of(rs_place_ty).fields.offset(*f);
+                            let offset = build::const_int_typed::<isize>(offset.bytes().into());
+                            let ptr = build::addr_of(expr, build::raw_void_ptr_ty());
+                            let ptr = build::ptr_offset(ptr, offset, build::InBounds::Yes);
+                            build::deref(ptr, self.translate_ty_smir(this_ty, span))
+                        } else {
+                            let indirected = GcCow::new(expr);
+                            PlaceExpr::Field { root: indirected, field: (*f).into() }
+                        }
                     }
                     smir::ProjectionElem::Deref => {
                         let x = GcCow::new(expr);
